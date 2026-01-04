@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Slither‑Style with Bots — Storm Mode</title>
+  <style>
+    :root{
+      --bg:#0b0d10;--fg:#e9eef5;--muted:#a7b0bd;--accent:#69f0ae;--danger:#ff6b6b;--panel:#151b26;--panelBorder:#2b3448;
+      --glow:0 10px 30px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.03);
+      --field:#0f1521; --fieldBorder:#2a3348;
+    }
+    html,body{height:100%;margin:0;background:radial-gradient(1200px 900px at 20% 10%, #0f1320 0%, #0b0d10 60%);color:var(--fg);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Helvetica,Arial,sans-serif}
+    .wrap{height:100%;display:grid;grid-template-rows:auto 1fr}
+    .hud{display:flex;gap:12px;align-items:center;justify-content:center;padding:10px;flex-wrap:wrap}
+    .pill{background:#141823;border:1px solid #283044;color:var(--fg);padding:6px 10px;border-radius:999px;box-shadow:var(--glow);display:flex;gap:8px;align-items:center}
+    .btn{cursor:pointer;background:var(--panel);border:1px solid var(--panelBorder);color:var(--fg);padding:8px 12px;border-radius:12px;box-shadow:var(--glow);transition:transform .12s ease, background .2s ease}
+    .btn:hover{background:#1d2433;transform:translateY(-1px)}
+    #stage{display:grid;place-items:center;position:relative}
+    canvas{background:#090b0f;border-radius:18px;box-shadow:var(--glow);touch-action:none}
+
+    /* Overlay + menu animations */
+    .overlay{position:absolute;inset:0;display:grid;place-items:center;pointer-events:auto}
+    @keyframes popIn{0%{opacity:0;transform:translateY(12px) scale(.98)}100%{opacity:1;transform:translateY(0) scale(1)}}
+    @keyframes softPulse{0%,100%{box-shadow:0 0 0 0 rgba(105,240,174,.25)}50%{box-shadow:0 0 0 12px rgba(105,240,174,0)}}
+    .card{background:rgba(15,20,30,.92);backdrop-filter:blur(6px);border:1px solid var(--panelBorder);border-radius:16px;padding:18px 22px;text-align:center;max-width:720px;animation:popIn .35s ease both}
+    h1{margin:0 0 8px 0;font-size:24px}
+    kbd{background:#222642;border:1px solid #30345a;border-bottom-width:3px;border-radius:6px;padding:2px 6px;margin:0 2px;color:#cde3ff}
+    .tiny{font-size:12px;color:var(--muted)}
+
+    /* Integrated form controls */
+    .form{display:grid;gap:10px;margin:10px 0}
+    .field{display:flex;align-items:center;gap:10px;background:var(--field);border:1px solid var(--fieldBorder);border-radius:12px;padding:8px 10px;box-shadow:var(--glow)}
+    .label{min-width:88px;color:#cfe3ff;text-align:left}
+    .input{appearance:none;-webkit-appearance:none;width:220px;background:transparent;border:none;outline:none;color:var(--fg);font:inherit}
+    .input:focus{box-shadow:0 0 0 2px rgba(105,240,174,.35) inset;border-radius:8px}
+
+    /* Leaderboard + minimap */
+    .uiDock{position:absolute; top:12px; right:12px; display:flex; gap:12px; align-items:flex-start; pointer-events:none}
+    .panel{background:rgba(15,20,30,.9); backdrop-filter:blur(4px); border:1px solid var(--panelBorder); border-radius:12px; padding:8px 10px; color:var(--fg); pointer-events:auto; box-shadow:var(--glow)}
+    .panel h3{margin:0 0 6px 0; font-size:13px; color:#cfe3ff}
+    .lb{min-width:190px}
+    .lb ol{margin:0; padding-left:18px}
+    .lb li{font-size:12px; margin:2px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+    .lb li.me{color:#ff7a7a; font-weight:600}
+    #minimap{width:170px; height:170px; image-rendering:pixelated; border-radius:10px; display:block}
+
+    /* Bars */
+    .gbar{width:140px;height:10px;border-radius:999px;overflow:hidden;border:1px solid #2b3448;background:#0d1220}
+    .gbar .fill{height:100%;width:0%;background:linear-gradient(90deg,#3fd4a2,#69f0ae)}
+    .gbar.warn .fill{background:linear-gradient(90deg,#ff9f7b,#ff6b6b)}
+
+    /* Storm border glow */
+    .stormPulse{animation:softPulse 2.2s infinite}
+
+    /* Skin gallery */
+    .gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;margin-top:8px}
+    .skinCard{background:rgba(12,16,24,.8); border:1px solid #283044; border-radius:14px; padding:10px; cursor:pointer; transition:transform .14s ease, background .2s ease}
+    .skinCard:hover{transform:translateY(-2px); background:rgba(18,22,32,.9)}
+    .swatch{width:90px; height:90px; margin:0 auto 8px; border-radius:50%; box-shadow:var(--glow)}
+    .activeSkin{outline:2px solid var(--accent); outline-offset:3px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hud">
+      <span class="pill">Score: <b id="score">0</b></span>
+      <span class="pill">Best: <b id="hi">0</b></span>
+      <span class="pill">Length: <b id="len">10</b></span>
+      <span class="pill">Bots: <b id="botCount">10</b></span>
+      <span class="pill"><span>Stamina</span><div class="gbar" id="stam"><div class="fill" id="stamFill"></div></div></span>
+      <span class="pill" id="stormPill" style="display:none">Storm: <b id="stormCnt">5.0</b>s</span>
+      <button id="resetBtn" class="btn">Restart</button>
+      <span class="pill tiny">Controls: Move with <b>mouse</b> (or <kbd>WASD/Arrows</kbd>) · <b>Hold Left Click</b> or <kbd>Space</kbd> to boost</span>
+    </div>
+
+    <div id="stage">
+      <canvas id="game" width="1100" height="700" class="stormPulse"></canvas>
+      <div class="uiDock">
+        <div class="panel lb"><h3>Leaderboard</h3><ol id="lb"></ol></div>
+        <div class="panel"><h3>Minimap</h3><canvas id="minimap" width="200" height="200"></canvas></div>
+      </div>
+      <div class="overlay" id="overlay">
+        <!-- MAIN MENU PAGE -->
+        <div class="card" id="mainPage">
+          <h1>Slither‑Style with Bots</h1>
+          <p class="tiny">Local clone for learning. Not affiliated with, or meant for, any online service. No networking/cheats.</p>
+          <p>Eat pellets to grow. Collide your <b>head</b> with another snake's body to die; your body is solid to others.</p>
+          <div class="form">
+            <div class="field">
+              <div class="label">Nickname</div>
+              <input id="nick" class="input" type="text" value="Player" maxlength="16" placeholder="Your name" autocomplete="off">
+            </div>
+            <div class="field" style="justify-content:space-between">
+              <div class="label">Skin</div>
+              <div style="display:flex;align-items:center;gap:10px">
+                <span id="skinPreview" class="pill" style="padding:4px 10px;border-radius:10px">classic</span>
+                <button id="openSkins" class="btn" type="button">Open Skin Gallery</button>
+              </div>
+            </div>
+          </div>
+          <p><b>Controls</b>: steer with mouse; <b>hold left click</b> or <kbd>Space</kbd> to boost; <kbd>R</kbd> restart.</p>
+          <p style="display:flex;gap:8px;justify-content:center"><button id="startBtn" class="btn">Play</button> <button id="skinsBtn" class="btn" type="button">Skins</button></p>
+        </div>
+        <!-- SKIN GALLERY PAGE -->
+        <div class="card" id="skinPage" style="display:none">
+          <h1>Choose your skin</h1>
+          <p class="tiny">Click a skin to select. Your choice is saved.</p>
+          <div class="gallery" id="skinGallery"></div>
+          <p style="margin-top:8px"><button id="backBtn" class="btn" type="button">Back</button></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  // =================== RNG ===================
+  const RNG = (()=>{ let s = 0x12345678 >>> 0; return { seed(v){ s = v >>> 0; }, u(){ s^=s<<13; s^=s>>>17; s^=s<<5; return (s>>>0)/4294967296; }, range(a,b){ return a + (b-a)*this.u(); }, pick(arr){ return arr[(this.u()*arr.length)|0]; } }; })();
+
+  // =================== Config ===================
+  const WORLD = { w: 4000, h: 4000 };
+  const PELLETS = 1200;
+  const PELLET_VAL = 2;
+  const BOT_TARGET = 12;
+  const BASE_SPEED = 2.0;
+  const BOOST_MULT = 1.9;
+  const TURN_RATE = 0.12;
+  const TICK_DT = 1/60;
+  const CAM_LERP = 0.09;
+  const STORM_TTK = 5.0;
+  const STAMINA_DRAIN_PER_SEC = 0.35;
+  const STAMINA_REGEN_PER_SEC = 0.22;
+  const STAMINA_MIN_TO_BOOST  = 0.06;
+  const MIN_LENGTH = 20;
+  const SPAWN_SAFE_RADIUS = 250;
+
+  // High score (local) and skin choice
+  const HI_KEY = 'slither_hi_score_v1';
+  const SKIN_KEY = 'slither_skin_v1';
+  let HI = +localStorage.getItem(HI_KEY) || 0;
+  let chosenSkin = localStorage.getItem(SKIN_KEY) || 'classic';
+
+  // Skins & names
+  const SKINS = {
+    classic: (h)=>`hsl(${(h??RNG.range(0,360)).toFixed(0)} 90% 60%)`,
+    sunset: ()=>`hsl(20 90% 60%)`,
+    ocean:  ()=>`hsl(210 90% 60%)`,
+    lemon:  ()=>`hsl(55 90% 60%)`,
+    mono:   ()=>`hsl(0 0% 85%)`
+  };
+  const SKIN_LIST = Object.keys(SKINS);
+  function skinToColor(skin, h){ const v = SKINS[skin]; return v ? v(h) : SKINS.classic(h); }
+  const NAMES = ['Asp','Boa','Cobra','Viper','Adder','Mamba','Python','Krait','Taipan','Sidewinder','Racer','Coachwhip','Boomslang','Bushmaster','Horned'];
+
+  // =================== Spatial Hash ===================
+  class SpatialHash { constructor(cell=80){ this.cell=cell; this.map=new Map(); } key(x,y){ return ((x/this.cell)|0)+","+((y/this.cell)|0); } insert(id,x,y){ const k=this.key(x,y); let a=this.map.get(k); if(!a){a=[];this.map.set(k,a);} a.push(id); } queryRect(x0,y0,x1,y1){ const minx=(x0/this.cell)|0, maxx=(x1/this.cell)|0; const miny=(y0/this.cell)|0, maxy=(y1/this.cell)|0; const out=[]; for(let gx=minx;gx<=maxx;gx++){ for(let gy=miny;gy<=maxy;gy++){ const a=this.map.get(gx+","+gy); if(a) out.push(...a);} } return out; } clear(){ this.map.clear(); } }
+
+  // =================== Entities ===================
+  class Pellet { constructor(x,y){ this.x=x; this.y=y; this.r=4+RNG.range(-1,1); this.h=RNG.range(0,360); } }
+  class Snake {
+    constructor(opts){ this.id=opts.id; this.isBot=!!opts.isBot; this.name=opts.name||(this.isBot?RNG.pick(NAMES):'Player'); this.skin=opts.skin||'classic'; this.color=skinToColor(this.skin, opts.h); this.dead=false; this.lenTarget=opts.len||60; this.points=[]; this.radius=10; this.speed=BASE_SPEED; this.boosting=false; this.stamina=1.0; this.stormTime=0; const x=opts.x, y=opts.y, a=opts.a??RNG.range(0,Math.PI*2); this.head={x,y,a}; for(let i=0;i<this.lenTarget;i++){ this.points.push({x:x - i*Math.cos(a)*this.radius*0.5, y:y - i*Math.sin(a)*this.radius*0.5}); } this.score=0; this.intent={turn:0,boost:false,target:null,t:0}; }
+    addLength(n){ this.lenTarget = Math.max(MIN_LENGTH, this.lenTarget + n); this.radius = 10 + Math.min(10, Math.sqrt(this.lenTarget)*0.3); }
+  }
+
+  // =================== Game State ===================
+  const canvas=document.getElementById('game'); const ctx=canvas.getContext('2d'); const overlay=document.getElementById('overlay'); const mainPage=document.getElementById('mainPage'); const skinPage=document.getElementById('skinPage'); const scoreEl=document.getElementById('score'); const hiEl=document.getElementById('hi'); const lenEl=document.getElementById('len'); const botCountEl=document.getElementById('botCount'); const resetBtn=document.getElementById('resetBtn'); const startBtn=document.getElementById('startBtn'); const skinsBtn=document.getElementById('skinsBtn'); const openSkins=document.getElementById('openSkins'); const backBtn=document.getElementById('backBtn'); const nickInput=document.getElementById('nick'); const skinPreview=document.getElementById('skinPreview'); const lbEl=document.getElementById('lb'); const minimap=document.getElementById('minimap'); const mctx=minimap.getContext('2d'); const stormPill=document.getElementById('stormPill'); const stormCnt=document.getElementById('stormCnt'); const stam=document.getElementById('stam'); const stamFill=document.getElementById('stamFill'); const skinGallery=document.getElementById('skinGallery');
+
+  let pellets=[], snakes=[], me=null, running=false, cam={x:0,y:0,zoom:1}; let grid=new SpatialHash(80);
+  const recentDeaths=[]; // {x,y,until}
+
+  // =================== Input ===================
+  const input = { mx:canvas.width/2, my:canvas.height/2, keys:new Set(), boostSpace:false, boostMouse:false };
+  canvas.addEventListener('mousemove', e=>{ const r=canvas.getBoundingClientRect(); const sx=canvas.width/r.width, sy=canvas.height/r.height; input.mx=(e.clientX-r.left)*sx; input.my=(e.clientY-r.top)*sy; });
+  canvas.addEventListener('pointerdown', e=>{ if(e.button===0){ input.boostMouse=true; canvas.setPointerCapture?.(e.pointerId);} });
+  canvas.addEventListener('pointerup', e=>{ if(e.button===0){ input.boostMouse=false; try{canvas.releasePointerCapture?.(e.pointerId);}catch{}} });
+  window.addEventListener('blur', ()=>{ input.boostMouse=false; input.boostSpace=false; });
+  window.addEventListener('contextmenu', e=>{ if(e.target===canvas) e.preventDefault(); });
+  window.addEventListener('keydown', e=>{ if(e.code==='Space') input.boostSpace=true; if(e.code==='KeyR') reset(); input.keys.add(e.code); });
+  window.addEventListener('keyup', e=>{ if(e.code==='Space') input.boostSpace=false; input.keys.delete(e.code); });
+  canvas.addEventListener('touchmove', e=>{ const t=e.touches[0]; const r=canvas.getBoundingClientRect(); const sx=canvas.width/r.width, sy=canvas.height/r.height; input.mx=(t.clientX-r.left)*sx; input.my=(t.clientY-r.top)*sy; });
+
+  // =================== Menu wiring (skin gallery) ===================
+  function setPage(which){ mainPage.style.display = (which==='main')?'block':'none'; skinPage.style.display = (which==='skins')?'block':'none'; }
+  function updateSkinPreview(){ skinPreview.textContent = chosenSkin; skinPreview.style.background = '#101522'; skinPreview.style.border = '1px solid #283044'; skinPreview.style.boxShadow = 'inset 0 0 0 2px rgba(255,255,255,.03)'; skinPreview.style.color = '#cfe3ff'; }
+  function buildSkinGallery(){ skinGallery.innerHTML=''; SKIN_LIST.forEach(k=>{ const div=document.createElement('div'); div.className='skinCard'; div.dataset.skin=k; const sw=document.createElement('div'); sw.className='swatch'; const ctx2=document.createElement('canvas').getContext('2d'); // visual via CSS background gradient
+    sw.style.background = SKINS[k]().includes('hsl')? SKINS[k]() : '#ccc';
+    if(k===chosenSkin) sw.classList.add('activeSkin');
+    const label=document.createElement('div'); label.textContent=k; label.style.textAlign='center'; label.style.fontSize='12px';
+    div.appendChild(sw); div.appendChild(label);
+    div.onclick=()=>{ chosenSkin=k; localStorage.setItem(SKIN_KEY,k); updateSkinPreview(); [...skinGallery.querySelectorAll('.swatch')].forEach(n=>n.classList.remove('activeSkin')); sw.classList.add('activeSkin'); };
+    skinGallery.appendChild(div);
+  }); }
+  function openSkinGallery(){ setPage('skins'); buildSkinGallery(); }
+  function closeSkinGallery(){ setPage('main'); }
+  if(skinsBtn) skinsBtn.onclick=openSkinGallery; if(openSkins) openSkins.onclick=openSkinGallery; if(backBtn) backBtn.onclick=closeSkinGallery;
+  updateSkinPreview();
+
+  // =================== Spawning ===================
+  function randInWorld(){ return { x:RNG.range(100, WORLD.w-100), y:RNG.range(100, WORLD.h-100) }; }
+  function farFromSnakes(x,y){ for(const s of snakes){ if(s.dead) continue; const dx=x-s.head.x, dy=y-s.head.y; if(dx*dx+dy*dy < SPAWN_SAFE_RADIUS*SPAWN_SAFE_RADIUS) return false; } return true; }
+  function findSafeSpawn(){ let tries=0; while(tries++<120){ const p=randInWorld(); if(farFromSnakes(p.x,p.y)) return p; } return randInWorld(); }
+  function spawnPellets(n){ for(let i=0;i<n;i++){ const p=randInWorld(); pellets.push(new Pellet(p.x,p.y)); } }
+  function spawnSnake(opts){ const p=findSafeSpawn(); const isBot=!!opts?.isBot; const name=isBot? (opts?.name || RNG.pick(NAMES)+((RNG.u()*99)|0)) : (opts?.name || (nickInput?.value||'Player')); const skin=isBot? (opts?.skin || RNG.pick(Object.keys(SKINS))) : (opts?.skin || chosenSkin); const s=new Snake({ id: Date.now()+Math.random(), isBot, x:p.x, y:p.y, len:60+(isBot?RNG.range(-10,30):20), h:RNG.range(0,360), name, skin}); snakes.push(s); return s; }
+
+  // =================== Game Loop Control ===================
+  function reset(){ RNG.seed((Math.random()*0xffffffff)>>>0); pellets=[]; snakes=[]; grid.clear(); running=true; spawnPellets(PELLETS); const chosenName=(nickInput?.value||'Player').trim().slice(0,16)||'Player'; me = spawnSnake({isBot:false, name:chosenName, skin:chosenSkin}); for(let i=0;i<BOT_TARGET;i++) spawnSnake({isBot:true}); cam.x=me.head.x; cam.y=me.head.y; cam.zoom=1.0; updateHUD(); overlay.style.display='none'; }
+  const resetBtnHandler = ()=>reset(); resetBtn.onclick=resetBtnHandler; if(startBtn) startBtn.onclick = resetBtnHandler;
+
+  function updateHUD(){ scoreEl.textContent=me?me.score.toFixed(0):'0'; hiEl.textContent = HI.toFixed(0); lenEl.textContent=me?me.lenTarget.toFixed(0):'0'; botCountEl.textContent=snakes.filter(s=>s.isBot&&!s.dead).length; updateLeaderboard(); if(me){ const p=Math.max(0,Math.min(1,me.stamina)); stamFill.style.width=(p*100).toFixed(0)+'%'; stam.classList.toggle('warn', p<0.2); } }
+
+  // =================== Bot AI (slightly dumber + some offense) & Lifecycle ===================
+  function botThink(s){
+    s.intent.t -= TICK_DT;
+    // retarget less frequently and with some noise
+    if(s.intent.t<=0||!s.intent.target){
+      const head=s.head; const vision=360 + s.lenTarget*0.32; // a bit smaller vision
+      let bestPel=null, bestScore=-1;
+      // sample fewer pellets; mild heading bias
+      for(let i=0;i<65;i++){
+        const p=pellets[(RNG.u()*pellets.length)|0]; if(!p) break;
+        const dx=p.x-head.x, dy=p.y-head.y; const d=Math.hypot(dx,dy);
+        if(d>vision) continue;
+        const heading = Math.cos(Math.atan2(dy,dx)-head.a);
+        const score = (0.6+0.4*Math.max(0,heading)) / (1+d*0.012);
+        if(score>bestScore){ bestScore=score; bestPel=p; }
+      }
+      // light preference for recent feasts
+      let bestDeath=null, bd=1e9; const now=performance.now();
+      for(const r of recentDeaths){ if(r.until<now) continue; const d=Math.hypot(r.x-head.x, r.y-head.y); if(d<bd && d<vision*1.1){ bd=d; bestDeath=r; } }
+
+      // occasional offensive play: try to cut off nearest target
+      let cut=null, cd=1e9; const aggro = RNG.u()<0.15; // 15% of retargets
+      if(aggro){
+        for(const o of snakes){ if(o===s||o.dead) continue; const d=Math.hypot(o.head.x-head.x,o.head.y-head.y); if(d<cd && d<vision){ cd=d; cut=o; } }
+      }
+      if(cut){
+        const tx = cut.head.x + Math.cos(cut.head.a)*20; const ty = cut.head.y + Math.sin(cut.head.a)*20;
+        s.intent.target = {x:tx,y:ty,type:'cut'};
+      } else if(bestDeath){ s.intent.target={x:bestDeath.x,y:bestDeath.y,type:'feast'}; }
+      else if(bestPel){ s.intent.target={x:bestPel.x,y:bestPel.y,type:'food'}; }
+      else s.intent.target=null;
+      s.intent.t = RNG.range(0.28, 0.8); // slower update => more exploitable
+    }
+
+    // steering with reduced avoidance and deliberate mistake
+    const h=s.head; const t=s.intent.target; let desired=h.a; if(t){ desired=Math.atan2(t.y-h.y,t.x-h.x); }
+    desired += RNG.range(-0.18, 0.18); // noisy mistakes
+    const wallPush=70; if(h.x<wallPush) desired+=0.3; if(h.x>WORLD.w-wallPush) desired-=0.3; if(h.y<wallPush) desired+=0.3; if(h.y>WORLD.h-wallPush) desired-=0.3;
+    const hits=grid.queryRect(h.x-50,h.y-50,h.x+50,h.y+50); for(const id of hits){ const seg=segmentIndex.get(id); if(!seg||seg.snake===s) continue; const away=Math.atan2(h.y-seg.y,h.x-seg.x); desired+=0.05*normAngle(away-desired); }
+    let d=normAngle(desired-h.a); h.a += clamp(d, -TURN_RATE, TURN_RATE);
+
+    // stamina-aware boosting (less eager, but will attack during 'cut' or feast)
+    const wantBoost = t && (((t.type==='cut'||t.type==='feast') && s.stamina>0.35) || (predictCollision(s,24)&&s.stamina>0.2));
+    s.boosting = wantBoost && s.stamina>STAMINA_MIN_TO_BOOST && RNG.u()<0.85; // sometimes forgets to boost
+  }
+  let botJoinTimer=3.0, botLeaveTimer=5.5; function botLifecycle(dt){ const alive=snakes.filter(s=>s.isBot&&!s.dead); botJoinTimer-=dt; botLeaveTimer-=dt; if(botJoinTimer<=0 && alive.length<BOT_TARGET+3){ spawnSnake({isBot:true}); botJoinTimer=2.5+RNG.u()*4.0; } if(botLeaveTimer<=0 && alive.length>BOT_TARGET-2){ const pick=RNG.pick(alive); if(pick) killSnake(pick); botLeaveTimer=4.0+RNG.u()*6.0; } }
+
+  // =================== Helpers ===================
+  function normAngle(a){ while(a>Math.PI) a-=Math.PI*2; while(a<-Math.PI) a+=Math.PI*2; return a; }
+  function clamp(v,a,b){ return Math.max(a, Math.min(b,v)); }
+  function predictCollision(s,ahead){ const nx=s.head.x+Math.cos(s.head.a)*ahead, ny=s.head.y+Math.sin(s.head.a)*ahead; if(nx<0||ny<0||nx>WORLD.w||ny>WORLD.h) return true; const hits=grid.queryRect(nx-30,ny-30,nx+30,ny+30); for(const id of hits){ const seg=segmentIndex.get(id); if(!seg) continue; if(seg.snake===s && seg.i<10) continue; const dx=nx-seg.x, dy=ny-seg.y; if(dx*dx+dy*dy < (s.radius+seg.r-4)**2) return true; } return false; }
+
+  // =================== Simulation ===================
+  const segmentIndex=new Map(); let segIdCounter=1;
+  function step(){ if(!running) return; // Player steering
+    if(me && !me.dead){ const worldPos=screenToWorld(input.mx,input.my); let desired=Math.atan2(worldPos.y-me.head.y, worldPos.x-me.head.x); const keys=input.keys; const k2a=(kx,ky)=>Math.atan2(ky,kx); let kdir=null; if(keys.has('ArrowUp')||keys.has('KeyW')) kdir={x:0,y:-1}; if(keys.has('ArrowDown')||keys.has('KeyS')) kdir={x:0,y:1}; if(keys.has('ArrowLeft')||keys.has('KeyA')) kdir={x:-1,y:0}; if(keys.has('ArrowRight')||keys.has('KeyD')) kdir={x:1,y:0}; if(kdir) desired=k2a(kdir.x,kdir.y); let d=normAngle(desired-me.head.a); const rate=0.22+0.4*Math.min(1,Math.abs(d)/0.9); me.head.a+=clamp(d,-rate,rate); const wantBoost=(input.boostMouse||input.boostSpace); me.boosting = wantBoost && me.stamina>STAMINA_MIN_TO_BOOST; }
+    // Bots think
+    for(const s of snakes){ if(s.isBot && !s.dead) botThink(s); }
+    // Stamina update
+    for(const s of snakes){ if(s.dead) continue; if(s.boosting) s.stamina=Math.max(0, s.stamina - STAMINA_DRAIN_PER_SEC*TICK_DT); else s.stamina=Math.min(1, s.stamina + STAMINA_REGEN_PER_SEC*TICK_DT); if(s.stamina<=STAMINA_MIN_TO_BOOST) s.boosting=false; }
+    // Move + index
+    grid.clear(); segmentIndex.clear(); for(const s of snakes){ if(s.dead) continue; moveSnake(s); indexSnake(s); }
+    // Eat + collisions
+    eatPellets(); handleHeadCrashes();
+    // Storm
+    for(const s of snakes){ if(s.dead) continue; const outside=(s.head.x<0||s.head.y<0||s.head.x>WORLD.w||s.head.y>WORLD.h); if(outside){ s.stormTime+=TICK_DT; if(s===me) overlayStormHint(true, Math.max(0, STORM_TTK - s.stormTime)); if(s.stormTime>=STORM_TTK) killSnake(s); } else { s.stormTime=Math.max(0, s.stormTime - TICK_DT*0.5); if(s===me) overlayStormHint(false, STORM_TTK); } }
+    // Camera
+    if(me && !me.dead){ cam.x += (me.head.x - cam.x)*CAM_LERP; cam.y += (me.head.y - cam.y)*CAM_LERP; const targetZoom=1.2 - Math.min(0.5,(me.lenTarget-60)/600); cam.zoom += (targetZoom - cam.zoom)*0.05; }
+    // Hi score
+    if(me){ if(me.score>HI){ HI=me.score; localStorage.setItem(HI_KEY, String(HI)); } }
+    updateHUD(); }
+
+  function moveSnake(s){ const speed=s.speed*(s.boosting?BOOST_MULT:1); s.head.x += Math.cos(s.head.a)*speed; s.head.y += Math.sin(s.head.a)*speed; s.points.unshift({x:s.head.x,y:s.head.y}); while(s.points.length>s.lenTarget) s.points.pop(); }
+  function indexSnake(s){ const stepPts=4; const r=s.radius; for(let i=0;i<s.points.length;i+=stepPts){ const p=s.points[i]; const id=segIdCounter++; segmentIndex.set(id,{snake:s,i,x:p.x,y:p.y,r}); grid.insert(id,p.x,p.y); } }
+  function eatPellets(){ for(const s of snakes){ if(s.dead) continue; const head=s.head; for(let i=pellets.length-1;i>=0;i--){ const p=pellets[i]; if(Math.abs(p.x-head.x)>40||Math.abs(p.y-head.y)>40) continue; const dx=p.x-head.x, dy=p.y-head.y; if(dx*dx+dy*dy < (s.radius+6)**2){ pellets.splice(i,1); s.addLength(PELLET_VAL); s.score+=1; const q=randInWorld(); pellets.push(new Pellet(q.x,q.y)); } } } }
+  function handleHeadCrashes(){ for(const s of snakes){ if(s.dead) continue; const h=s.head; const hits=grid.queryRect(h.x-30,h.y-30,h.x+30,h.y+30); for(const id of hits){ const seg=segmentIndex.get(id); if(!seg||seg.snake===s) continue; const dx=h.x-seg.x, dy=h.y-seg.y; const rr=(s.radius+seg.r-2)**2; if(dx*dx+dy*dy < rr){ killSnake(s); break; } } } }
+  function killSnake(s){ s.dead=true; if(s===me){ overlay.style.display='grid'; setPage('main'); overlay.querySelector('#mainPage h1').textContent='Game Over'; }
+    // mark feast spot for bots (6 seconds)
+    recentDeaths.push({x:s.head.x, y:s.head.y, until: performance.now()+6000});
+    for(let i=0;i<s.points.length;i+=6){ const p=s.points[i]; const n=1+(Math.random()*2)|0; for(let k=0;k<n;k++){ const jitter=RNG.range(-6,6); pellets.push(new Pellet(p.x+jitter,p.y+jitter)); } }
+  }
+
+  // =================== Render ===================
+  function worldToScreen(x,y){ return { x:(x - cam.x)*cam.zoom + canvas.width/2, y:(y - cam.y)*cam.zoom + canvas.height/2 }; }
+  function screenToWorld(x,y){ return { x:(x - canvas.width/2)/cam.zoom + cam.x, y:(y - canvas.height/2)/cam.zoom + cam.y }; }
+
+  function draw(){ ctx.clearRect(0,0,canvas.width,canvas.height); drawBackground(); for(const p of pellets){ const s=worldToScreen(p.x,p.y); ctx.beginPath(); ctx.fillStyle=`hsl(${p.h} 90% 60%)`; ctx.arc(s.x,s.y,(p.r)*cam.zoom,0,Math.PI*2); ctx.fill(); } for(const s of snakes){ if(s.dead) continue; drawSnake(s); } drawMinimap(); }
+
+  function drawBackground(){ const tl=worldToScreen(0,0), br=worldToScreen(WORLD.w,WORLD.h); ctx.fillStyle='#06070a'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.fillStyle='#0a0d14'; ctx.fillRect(tl.x, tl.y, br.x-tl.x, br.y-tl.y); ctx.strokeStyle='rgba(255,255,255,0.04)'; ctx.lineWidth=1; ctx.beginPath(); const step=200; for(let x=0;x<=WORLD.w;x+=step){ const a=worldToScreen(x,0), b=worldToScreen(x,WORLD.h); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);} for(let y=0;y<=WORLD.h;y+=step){ const a=worldToScreen(0,y), b=worldToScreen(WORLD.w,y); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);} ctx.stroke(); const grd=ctx.createLinearGradient(tl.x,tl.y,br.x,br.y); grd.addColorStop(0,'rgba(105,240,174,0.18)'); grd.addColorStop(1,'rgba(105,240,174,0.03)'); ctx.strokeStyle=grd; ctx.lineWidth=4; ctx.strokeRect(tl.x, tl.y, br.x-tl.x, br.y-tl.y); }
+
+  function drawSnake(s){ const pts=s.points; if(pts.length<2) return; for(let i=pts.length-1;i>=0;i-=2){ const p=pts[i]; const r=(s.radius*cam.zoom)*(0.9+0.1*Math.sin(i*0.2)); const sp=worldToScreen(p.x,p.y); ctx.fillStyle=s.color; ctx.beginPath(); ctx.arc(sp.x,sp.y,r,0,Math.PI*2); ctx.fill(); } const h=worldToScreen(s.head.x,s.head.y); ctx.fillStyle=s.color; ctx.beginPath(); ctx.arc(h.x,h.y, s.radius*cam.zoom, 0, Math.PI*2); ctx.fill(); const eoff=s.radius*0.5; const ex=h.x+Math.cos(s.head.a)*eoff*cam.zoom; const ey=h.y+Math.sin(s.head.a)*eoff*cam.zoom; ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(ex,ey,3*cam.zoom,0,Math.PI*2); ctx.fill(); ctx.font='12px system-ui'; const w=ctx.measureText(s.name||'').width+14; ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(h.x-w/2, h.y-26, w, 16); ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(s.name||'', h.x, h.y-18); }
+
+  // =================== Loop & UI ===================
+  let acc=0, last=performance.now(); function frame(now){ if(!running){ requestAnimationFrame(frame); return; } const dt=Math.min(50, now-last); last=now; acc+=dt; while(acc>=TICK_DT*1000){ acc-=TICK_DT*1000; step(); botLifecycle(TICK_DT);} draw(); requestAnimationFrame(frame);} requestAnimationFrame(frame);
+  function fit(){ const pad=20; const vw=window.innerWidth-pad, vh=window.innerHeight-120; const asp=canvas.width/canvas.height; let w=vw, h=vw/asp; if(h>vh){ h=vh; w=h*asp; } canvas.style.width=w+'px'; canvas.style.height=h+'px'; }
+  window.addEventListener('resize', fit); fit();
+
+  function updateLeaderboard(){ const top=[...snakes].filter(s=>!s.dead).sort((a,b)=>b.score-a.score).slice(0,10); lbEl.innerHTML=top.map((s,i)=>`<li class="${s===me?'me':''}">${i+1}. ${s.name||'Snake'} — ${s.score}</li>`).join(''); }
+  function drawMinimap(){ const w=minimap.width, h=minimap.height; mctx.clearRect(0,0,w,h); mctx.fillStyle='#0a0d14'; mctx.fillRect(0,0,w,h); mctx.strokeStyle='rgba(255,255,255,0.25)'; mctx.strokeRect(0.5,0.5,w-1,h-1); const sx=w/WORLD.w, sy=h/WORLD.h; const tl={x:(cam.x - canvas.width/(2*cam.zoom))*sx, y:(cam.y - canvas.height/(2*cam.zoom))*sy}; const br={x:(cam.x + canvas.width/(2*cam.zoom))*sx, y:(cam.y + canvas.height/(2*cam.zoom))*sy}; mctx.strokeStyle='rgba(255,255,255,0.35)'; mctx.strokeRect(tl.x, tl.y, br.x-tl.x, br.y-tl.y); for(const s of snakes){ if(s.dead) continue; const x=s.head.x*sx, y=s.head.y*sy; mctx.fillStyle = s===me? '#69f0ae' : 'rgba(255,255,255,0.8)'; mctx.beginPath(); mctx.arc(x,y,3,0,Math.PI*2); mctx.fill(); if(s===me){ mctx.beginPath(); mctx.moveTo(x+6*Math.cos(s.head.a), y+6*Math.sin(s.head.a)); mctx.lineTo(x+3*Math.cos(s.head.a+2.4), y+3*Math.sin(s.head.a+2.4)); mctx.lineTo(x+3*Math.cos(s.head.a-2.4), y+3*Math.sin(s.head.a-2.4)); mctx.closePath(); mctx.fill(); } } }
+
+  // Storm countdown HUD
+  function overlayStormHint(show, secondsLeft){ if(!stormPill) return; if(show){ stormPill.style.display='inline-flex'; stormCnt.textContent = secondsLeft.toFixed(1); } else { stormPill.style.display='none'; } }
+
+  // =================== Self-tests (dev console) ===================
+  (function selfTests(){ console.log('[SelfTest] starting');
+    // stamina drain
+    const s1=new Snake({id:1,isBot:false,x:0,y:0,a:0,len:60}); s1.stamina=0.1; s1.boosting=true; for(let i=0;i<60;i++){ s1.stamina=Math.max(0,s1.stamina - STAMINA_DRAIN_PER_SEC*TICK_DT);} console.assert(s1.stamina<=0.1 && s1.stamina>=0, 'Stamina drains while boosting and stays >= 0');
+    // regen
+    const s2=new Snake({id:2,isBot:false,x:0,y:0,a:0,len:60}); s2.stamina=0; s2.boosting=false; for(let i=0;i<60;i++){ s2.stamina=Math.min(1, s2.stamina + STAMINA_REGEN_PER_SEC*TICK_DT);} console.assert(s2.stamina>0, 'Stamina regens when not boosting');
+    // spawn safe
+    const tmp=new Snake({id:3,isBot:true,x:200,y:200,a:0,len:60}); snakes.push(tmp); const p=findSafeSpawn(); const d2=(p.x-tmp.head.x)**2 + (p.y-tmp.head.y)**2; console.assert(d2>=SPAWN_SAFE_RADIUS*SPAWN_SAFE_RADIUS,'Safe spawn outside radius'); snakes.pop();
+    console.log('[SelfTest] finished — check assertions'); })();
+  </script>
+</body>
+</html>
